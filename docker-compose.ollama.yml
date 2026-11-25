@@ -1,0 +1,18 @@
+# Ollama override — use the host Ollama server instead of the bundled
+# llama.cpp server. Ollama only listens on 127.0.0.1:11434, so the container
+# shares the host network namespace to reach it (and to publish ports).
+#
+# Pair with .env.local:
+#   MANAGE_LLAMA=0
+#   LLAMA_BASE_URL=http://127.0.0.1:11434/v1
+#   LLAMA_MODEL=<ollama model, e.g. gemma3:latest>
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml \
+#       -f docker-compose.ollama.yml up -d
+#
+# NOTE: with network_mode: host the `ports:` mappings in docker-compose.yml
+# are ignored — the app binds host ports directly (8080, 7880-7882).
+services:
+  app:
+    network_mode: host

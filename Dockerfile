@@ -81,6 +81,7 @@ WORKDIR /app
 RUN pip install --no-cache-dir uv
 
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
+ENV UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=5
 
 # Copy project metadata first for layer caching
 COPY pyproject.toml ./

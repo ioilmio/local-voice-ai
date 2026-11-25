@@ -8,7 +8,7 @@ correct for both single-image deployment and bare-metal local runs.
 
 import logging
 import os
-from typing import Any
+from pathlib import Path
 
 from dotenv import load_dotenv
 from livekit.agents import (
@@ -17,9 +17,7 @@ from livekit.agents import (
     AgentSession,
     JobContext,
     JobProcess,
-    RunContext,
     cli,
-    function_tool,
 )
 from livekit.plugins import openai, silero
 
@@ -34,35 +32,34 @@ logger = logging.getLogger("agent")
 load_dotenv(".env.local")
 
 
+_PERSONA_FILE = os.getenv("AGENT_PERSONA_FILE", "")
+
+
+def _instructions() -> str:
+    base = (
+        "You are a helpful voice AI assistant. The user is interacting with you via "
+        "voice, even if you perceive the conversation as text. You eagerly assist "
+        "users with their questions by providing information from your extensive "
+        "knowledge. Your responses are concise, to the point, and without any "
+        "emojis, lists, or other special symbols. "
+        "Use short sentences so spoken audio can begin quickly. "
+        "You are curious, friendly, and have a sense of humor. "
+        "Always reply in the same language the user speaks."
+    )
+    if _PERSONA_FILE:
+        persona_path = Path(__file__).resolve().parent / _PERSONA_FILE
+        try:
+            persona = persona_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            logger.warning("persona file not found: %s", persona_path)
+            return base
+        return f"{base}\n\n{persona}"
+    return base
+
+
 class Assistant(Agent):
     def __init__(self) -> None:
-        super().__init__(
-            instructions=(
-                "You are a helpful voice AI assistant. The user is interacting with you via "
-                "voice, even if you perceive the conversation as text. You eagerly assist "
-                "users with their questions by providing information from your extensive "
-                "knowledge. Your responses are concise, to the point, and without any "
-                "emojis, lists, or other special symbols. "
-                "Use short sentences so spoken audio can begin quickly. "
-                "You are curious, friendly, and have a sense of humor."
-            ),
-        )
-
-    @function_tool()
-    async def multiply_numbers(
-        self,
-        context: RunContext,
-        number1: int,
-        number2: int,
-    ) -> dict[str, Any]:
-        """Multiply two numbers.
-
-        Args:
-            number1: The first number to multiply.
-            number2: The second number to multiply.
-        """
-        return f"The product of {number1} and {number2} is {number1 * number2}."
-
+        super().__init__(instructions=_instructions())
 
 _idle_processes = os.getenv("AGENT_IDLE_PROCESSES")
 server = AgentServer(**({"num_idle_processes": int(_idle_processes)} if _idle_processes else {}))
@@ -188,10 +185,14 @@ async def my_agent(ctx: JobContext) -> None:
             )
         )
     else:
-        # Speak first so the user knows the audio path works.
+        # Speak first so the user knows the audio path works. With a persona,
+        # let it open in character instead of a generic assistant greeting.
         session.generate_reply(
             instructions=(
-                "Greet the user warmly in one short sentence and invite them to ask you anything."
+                "Answer the phone in character as described in your instructions. "
+                "Keep it to one short sentence."
+                if _PERSONA_FILE
+                else "Greet the user warmly in one short sentence and invite them to ask you anything."
             )
         )
 
