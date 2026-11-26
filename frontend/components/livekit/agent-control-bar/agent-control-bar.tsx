@@ -3,7 +3,7 @@
 import { type HTMLAttributes, useCallback, useState } from 'react';
 import { Track } from 'livekit-client';
 import { useChat, useRemoteParticipants } from '@livekit/components-react';
-import { ChatTextIcon, PhoneDisconnectIcon } from '@phosphor-icons/react/dist/ssr';
+import { ChatTextIcon, FlagIcon, PhoneDisconnectIcon } from '@phosphor-icons/react/dist/ssr';
 import { TrackToggle } from '@/components/livekit/agent-control-bar/track-toggle';
 import { Button } from '@/components/livekit/button';
 import { Toggle } from '@/components/livekit/toggle';
@@ -26,6 +26,9 @@ export interface AgentControlBarProps extends UseInputControlsProps {
   isConnected?: boolean;
   onChatOpenChange?: (open: boolean) => void;
   onDeviceError?: (error: { source: Track.Source; error: Error }) => void;
+  /** Sales-simulation flow: request coach feedback instead of just hanging up. */
+  onEndSimulation?: () => void;
+  endSimulationPending?: boolean;
 }
 
 /**
@@ -39,6 +42,8 @@ export function AgentControlBar({
   onDisconnect,
   onDeviceError,
   onChatOpenChange,
+  onEndSimulation,
+  endSimulationPending = false,
   ...props
 }: AgentControlBarProps & HTMLAttributes<HTMLDivElement>) {
   const { send } = useChat();
@@ -152,6 +157,19 @@ export function AgentControlBar({
             <ChatTextIcon weight="bold" />
           </Toggle>
         </div>
+
+        {/* End simulation + coach feedback */}
+        {onEndSimulation && isConnected && (
+          <Button
+            variant="secondary"
+            onClick={onEndSimulation}
+            disabled={endSimulationPending}
+            className="font-mono"
+          >
+            <FlagIcon weight="bold" className={endSimulationPending ? 'animate-pulse' : ''} />
+            <span className="hidden md:inline">FINE</span>
+          </Button>
+        )}
 
         {/* Disconnect */}
         {visibleControls.leave && (

@@ -185,6 +185,13 @@ class Config:
     wake_word_model: str = "/app/models/wakeword/hey_livekit.onnx"
     wake_word_threshold: float = 0.5
 
+    # --- Coach feedback (sales simulation) --------------------------------
+    # When enabled the agent answers a "request_feedback" data message on the
+    # "coach" topic by running the shared sales-coach prompt over the session
+    # transcript and publishing the result on "coach-feedback".
+    coach_feedback: bool = True
+    coach_prompt_file: str = "coach_sales_it.txt"
+
     # --- Device ---------------------------------------------------------
     device: str = "cpu"  # cpu | cuda | mps
 
@@ -281,6 +288,9 @@ class Config:
                 os.getenv("WAKE_WORD_THRESHOLD", str(cls.wake_word_threshold))
             ),
             #
+            coach_feedback=_env_bool("COACH_FEEDBACK", cls.coach_feedback),
+            coach_prompt_file=os.getenv("COACH_PROMPT_FILE", cls.coach_prompt_file),
+            #
             tts_provider=os.getenv("TTS_PROVIDER", cls.tts_provider).lower(),
             tts_base_url=tts_base_url,
             tts_voice=os.getenv("TTS_VOICE", cls.tts_voice),
@@ -323,6 +333,8 @@ class Config:
             "TTS_VOICE": self.tts_voice,
             "TTS_API_KEY": self.tts_api_key,
             "TURN_DETECTION": self.turn_detection,
+            "COACH_FEEDBACK": "1" if self.coach_feedback else "0",
+            "COACH_PROMPT_FILE": self.coach_prompt_file,
         }
         if self.agent_idle_processes is not None:
             env["AGENT_IDLE_PROCESSES"] = str(self.agent_idle_processes)

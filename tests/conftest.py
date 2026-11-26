@@ -25,6 +25,10 @@ _OUR_ENV_PREFIXES = (
     "TURN_DETECTION",
     "AGENT_IDLE_PROCESSES",
     "CLIENT_ORIGINS",
+    "COACH_",
+    "CALL_",
+    "DIARIZATION",
+    "HF_",
 )
 
 

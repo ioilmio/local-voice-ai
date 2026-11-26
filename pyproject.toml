@@ -47,6 +47,13 @@ ml = [
 whisper = [
     "faster-whisper>=1.0",
 ]
+# Recorded-call analysis (call_analysis.py): batch transcription + speaker
+# diarization + coach feedback. Needs torch from the 'ml' extra in practice.
+analysis = [
+    "faster-whisper>=1.0",
+    "pyannote.audio>=3.1",
+    "huggingface_hub",
+]
 dev = [
     "pytest",
     "pytest-asyncio",
@@ -60,7 +67,7 @@ local-voice-ai = "local_voice_ai.__main__:main"
 include = ["local_voice_ai*"]
 
 [tool.setuptools.package-data]
-local_voice_ai = ["profiles.json"]
+local_voice_ai = ["profiles.json", "*.txt"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

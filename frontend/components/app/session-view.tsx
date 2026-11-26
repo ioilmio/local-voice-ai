@@ -1,10 +1,16 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { type RemoteParticipant, RoomEvent } from 'livekit-client';
 import { motion } from 'motion/react';
-import { useSessionContext, useSessionMessages } from '@livekit/components-react';
+import {
+  useMaybeRoomContext,
+  useSessionContext,
+  useSessionMessages,
+} from '@livekit/components-react';
 import type { AppConfig } from '@/app-config';
 import { ChatTranscript } from '@/components/app/chat-transcript';
+import { CoachFeedbackCard, type CoachFeedbackState } from '@/components/app/coach-feedback-card';
 import { PreConnectMessage } from '@/components/app/preconnect-message';
 import { TileLayout } from '@/components/app/tile-layout';
 import {
@@ -66,8 +72,64 @@ export const SessionView = ({
 }: React.ComponentProps<'section'> & SessionViewProps) => {
   const session = useSessionContext();
   const { messages } = useSessionMessages(session);
+  const room = useMaybeRoomContext();
   const [chatOpen, setChatOpen] = useState(false);
+  const [coachState, setCoachState] = useState<CoachFeedbackState>({ phase: 'idle' });
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+
+  // Coach feedback arrives over the LiveKit data channel (topic
+  // "coach-feedback") after the agent processes the "coach" request.
+  useEffect(() => {
+    if (!room) {
+      return;
+    }
+    const onDataReceived = (
+      data: Uint8Array,
+      _participant?: RemoteParticipant,
+      _kind?: unknown,
+      topic?: string
+    ) => {
+      if (topic !== 'coach-feedback') {
+        return;
+      }
+      try {
+        const payload = JSON.parse(new TextDecoder().decode(data));
+        if (payload?.type === 'coach_feedback' && typeof payload.feedback === 'string') {
+          setCoachState({ phase: 'done', feedback: payload.feedback });
+        } else if (payload?.type === 'coach_error') {
+          setCoachState({
+            phase: 'error',
+            message: payload.message ?? 'Generazione del feedback fallita',
+          });
+        }
+      } catch {
+        // Malformed payload — ignore.
+      }
+    };
+    room.on(RoomEvent.DataReceived, onDataReceived);
+    return () => {
+      room.off(RoomEvent.DataReceived, onDataReceived);
+    };
+  }, [room]);
+
+  const handleEndSimulation = useCallback(() => {
+    if (!room || coachState.phase === 'generating') {
+      return;
+    }
+    setCoachState({ phase: 'generating' });
+    void room.localParticipant
+      .publishData(new TextEncoder().encode(JSON.stringify({ action: 'request_feedback' })), {
+        reliable: true,
+        topic: 'coach',
+      })
+      .catch(() => {
+        setCoachState({ phase: 'error', message: 'Invio della richiesta fallito' });
+      });
+  }, [room, coachState.phase]);
+
+  const closeCoachCard = useCallback(() => {
+    setCoachState({ phase: 'idle' });
+  }, []);
 
   const controls: ControlBarControls = {
     leave: true,
@@ -96,7 +158,7 @@ export const SessionView = ({
         )}
       >
         <Fade top className="absolute inset-x-4 top-0 h-40" />
-        <ScrollArea ref={scrollAreaRef} className="px-4 pt-40 pb-[150px] md:px-6 md:pb-[200px]">
+        <ScrollArea ref={scrollAreaRef} className="px-4 pt-40 pb-37.5 md:px-6 md:pb-50">
           <ChatTranscript
             hidden={!chatOpen}
             messages={messages}
@@ -123,9 +185,15 @@ export const SessionView = ({
             isConnected={session.isConnected}
             onDisconnect={session.end}
             onChatOpenChange={setChatOpen}
+            onEndSimulation={appConfig.supportsCoachFeedback ? handleEndSimulation : undefined}
+            endSimulationPending={coachState.phase === 'generating'}
           />
         </div>
       </MotionBottom>
+
+      {appConfig.supportsCoachFeedback && (
+        <CoachFeedbackCard state={coachState} onClose={closeCoachCard} />
+      )}
     </section>
   );
 };

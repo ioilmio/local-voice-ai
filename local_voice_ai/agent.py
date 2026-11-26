@@ -6,6 +6,8 @@ the supervisor spawns the inference children on loopback ports, so this is
 correct for both single-image deployment and bare-metal local runs.
 """
 
+import asyncio
+import json
 import logging
 import os
 from pathlib import Path
@@ -21,6 +23,8 @@ from livekit.agents import (
 )
 from livekit.plugins import openai, silero
 
+from . import coach
+
 _TURN_DETECTION = os.getenv("TURN_DETECTION", "multilingual").strip().lower()
 if _TURN_DETECTION == "multilingual":
     from livekit.plugins.turn_detector.multilingual import MultilingualModel
@@ -28,6 +32,10 @@ else:
     MultilingualModel = None  # type: ignore[misc,assignment]
 
 logger = logging.getLogger("agent")
+
+# Strong refs for fire-and-forget tasks spawned from sync RTC callbacks, so the
+# event loop can't garbage-collect them mid-flight (RUF006).
+_background_tasks: set[asyncio.Task] = set()
 
 load_dotenv(".env.local")
 
@@ -80,6 +88,72 @@ def _turn_detection_mode():
 
 def _stt_language() -> str:
     return os.getenv("STT_LANGUAGE", "en")
+
+
+def _register_coach_handler(
+    ctx: JobContext,
+    session: AgentSession,
+    llama_base_url: str,
+    llama_model: str,
+    llama_api_key: str,
+) -> None:
+    """Answer ``{"action": "request_feedback"}`` data messages on topic ``coach``.
+
+    The web UI publishes the request when the user ends a sales simulation.
+    The agent formats ``session.history`` as a transcript, runs the shared
+    coach prompt against the configured LLM, and publishes the resulting
+    markdown on topic ``coach-feedback`` for the feedback card.
+    """
+    feedback_requested = False
+
+    async def _send_feedback() -> None:
+        try:
+            transcript = coach.transcript_from_chat_ctx(session.history)
+            feedback = await coach.agenerate_feedback(
+                transcript,
+                context="simulazione di vendita dal vivo",
+                base_url=llama_base_url,
+                model=llama_model,
+                api_key=llama_api_key,
+            )
+            await ctx.room.local_participant.publish_data(
+                json.dumps({"type": "coach_feedback", "feedback": feedback}).encode("utf-8"),
+                reliable=True,
+                topic="coach-feedback",
+            )
+        except Exception:
+            logger.exception("coach feedback generation failed")
+            try:
+                await ctx.room.local_participant.publish_data(
+                    json.dumps(
+                        {
+                            "type": "coach_error",
+                            "message": "Generazione del feedback fallita",
+                        }
+                    ).encode("utf-8"),
+                    reliable=True,
+                    topic="coach-feedback",
+                )
+            except Exception:
+                logger.exception("failed to publish coach error")
+
+    def _on_data_received(packet) -> None:
+        nonlocal feedback_requested
+        if packet.topic != "coach" or feedback_requested:
+            return
+        try:
+            payload = json.loads(packet.data.decode("utf-8"))
+        except Exception:
+            return
+        if payload.get("action") != "request_feedback":
+            return
+        feedback_requested = True
+        logger.info("coach feedback requested; transcript turns pending")
+        task = asyncio.create_task(_send_feedback())
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
+
+    ctx.room.on("data_received", _on_data_received)
 
 
 @server.rtc_session()
@@ -165,6 +239,15 @@ async def my_agent(ctx: JobContext) -> None:
 
     await session.start(agent=Assistant(), room=ctx.room)
     await ctx.connect()
+
+    coach_enabled = os.getenv("COACH_FEEDBACK", "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if coach_enabled:
+        _register_coach_handler(ctx, session, llama_base_url, llama_model, llama_api_key)
 
     if wake_word:
         # Join deaf, wait for the wake phrase, then wake up and greet.

@@ -7,6 +7,7 @@ export interface AppConfig {
   supportsVideoInput: boolean;
   supportsScreenShare: boolean;
   isPreConnectBufferEnabled: boolean;
+  supportsCoachFeedback: boolean;
 
   logo: string;
   startButtonText: string;
@@ -28,6 +29,7 @@ export const APP_CONFIG_DEFAULTS: AppConfig = {
   supportsVideoInput: true,
   supportsScreenShare: true,
   isPreConnectBufferEnabled: true,
+  supportsCoachFeedback: true,
 
   logo: '/lk-logo.svg',
   accent: '#002cf2',

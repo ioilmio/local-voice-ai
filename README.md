@@ -71,6 +71,16 @@ For a non-interactive start, run:
 python3 run.py start --profile auto --yes
 ```
 
+`start` rebuilds the Docker image by default. If you have not changed the code
+or dependencies since the last build, skip the rebuild to start faster:
+
+```bash
+python3 run.py start --profile auto --no-build --yes
+```
+
+Only omit `--no-build` after changing the `Dockerfile`, `docker-compose*.yml`,
+`pyproject.toml`, `uv.lock`, or other files copied into the image.
+
 ## Model profiles
 
 Automatic selection uses the device type to select a runtime. It then uses the
@@ -185,6 +195,48 @@ python3 run.py client --server 192.168.1.40
 
 Open <http://localhost:3000>. The client installs its frontend packages on the
 first start.
+
+## Analyze recorded calls
+
+The same sales-coach prompt that powers the live simulation can review real
+call recordings. The batch pipeline transcribes each file with faster-whisper
+(Italian), separates the two speakers with pyannote diarization, identifies
+which speaker is the salesperson, and writes a `<name>.feedback.md` report next
+to each audio file (or into `--out`).
+
+One-time setup on the machine that runs the analysis (not inside Docker):
+
+```bash
+uv sync --extra analysis --extra dev
+```
+
+Diarization uses a gated Hugging Face model, so you need a free HF account,
+your token in `.env.local`, and the model terms accepted on the model pages:
+
+```env
+HF_TOKEN=hf_...
+```
+
+Then run:
+
+```bash
+.venv/bin/python -m local_voice_ai.call_analysis ~/calls/ --out ~/calls/feedback
+```
+
+Useful flags: `--whisper-model` (default `Systran/faster-whisper-large-v3`),
+`--diarization-model` (default `pyannote/speaker-diarization-3.1`),
+`--language` (default `it`), `--device cpu|cuda` (auto-detected otherwise).
+`ffmpeg` must be installed. The LLM endpoint reuses `LLAMA_BASE_URL`,
+`LLAMA_MODEL` and `LLAMA_API_KEY` from `.env`/`.env.local`, so point them at
+your Ollama or llama.cpp server.
+
+### Live simulation feedback
+
+During a voice simulation, the "FINE" button in the call controls asks the
+agent for coach feedback: it formats the session transcript, runs the shared
+coach prompt (`local_voice_ai/coach_sales_it.txt`) against the configured LLM,
+and shows the result in a card in the UI. Disable with `COACH_FEEDBACK=0`;
+customize the prompt file with `COACH_PROMPT_FILE`.
 
 ## Common commands
 
